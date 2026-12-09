@@ -75,6 +75,13 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 - **Fix**: a project-level `.streamlit/config.toml` with `headless = true`. The prompt is gone for anyone who runs the project, including a marker. The browser is no longer opened automatically, so the README now gives the URL.
 - **Lesson**: automated tests ran in a different environment from a real first-time user. Testing on a clean set-up (or by another person) finds problems that tests cannot.
 
+### B12. Recommendation charts were unsorted and hid half their labels (found from screenshots)
+- **Symptom**: on the Recommendations tab, the "ranked by raw count" chart listed items A–Z instead of by count (whole milk, the top item, was at the bottom). Both charts showed a label for only every second bar.
+- **How found**: taking screenshots for the report with a headless browser (Playwright, waiting for the page to finish loading). It was the first time the rendered page was inspected. D15 had recorded that the layout was never checked visually.
+- **Cause**: two Altair layering problems. (1) `sort="-x"` is dropped when the layers of a chart have different encodings (colour on the bars, none on the text labels), so the order fell back to alphabetical. (2) The height was set on an inner layer; once the lift chart was layered again with the reference line, the outer chart used the default height, so labels overlapped and Vega-Lite hid every other one.
+- **Fix**: `hbar()` now passes an explicit category order, disables label culling, adds the reference line itself and sets the height on the outermost chart. Re-checked by a new screenshot.
+- **Lesson**: `AppTest` checks that a chart is *created*, not that it is *readable*. A chart that misorders the very ranking it exists to show passed all 52 tests. Visual output needs a visual check.
+
 ---
 
 ## Part B: Design decisions (alternatives → choice → evidence → limitation)
@@ -169,5 +176,5 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 - **Evidence for the OOP design (D14)**: `dashboard.py` contains *no* data, SQL or algorithm code. It only calls `BasketApp`, the same object the CLI uses. Adding a second front end required **no changes** to loader, cleaner, database, repository, analytics or graph classes. One refactor was made: the Excel export logic was duplicated in both front ends, so it was moved into `BasketApp.export_report()`.
 - **Charts**: Altair (Vega-Lite) for interactive tooltips. The recommendation chart colours count-ranked items by whether lift > 1, which shows directly that most "popular" companions are at or below chance.
 - **Testing**: `tests/test_dashboard.py` uses Streamlit's `AppTest` to run the page without a browser. It checks that all 8 tabs render without exceptions, the metrics are correct, a sidebar filter changes the overview (soda → 1,453 baskets), and SQL writes are rejected.
-- **Limitation**: AppTest checks logic and widgets, not the visual layout. Headless-browser screenshots of the page failed (Streamlit loads over a websocket, and the headless capture fired before the content arrived), so the layout has to be checked by hand in a browser.
+- **Limitation**: AppTest checks logic and widgets, not the visual layout. Headless-browser screenshots of the page failed (Streamlit loads over a websocket, and the headless capture fired before the content arrived), so the layout has to be checked by hand in a browser. *Update*: Playwright, which waits for the page to finish loading, later produced working screenshots (`docs/screenshots/`), and the first visual check found B12.
 - **Trade-off**: adds two dependencies (streamlit, altair). The CLI remains for environments without a browser.

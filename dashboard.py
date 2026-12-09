@@ -55,10 +55,14 @@ if msg := st.session_state.pop("flash", None):
 
 # ============================================================ chart helpers
 def hbar(df: pd.DataFrame, x: str, y: str, x_title: str, tooltip: list, fmt: str = ",.0f",
-         color: alt.Color | str = BLUE, height: int | None = None) -> alt.Chart:
+         color: alt.Color | str = BLUE, height: int | None = None,
+         rule_at: float | None = None) -> alt.Chart:
+    # Explicit category order: sort="-x" is silently dropped when layers differ
+    # (e.g. a colour encoding on the bars only), which fell back to A-Z order (B12).
+    order = df.sort_values(x, ascending=False)[y].tolist()
     base = alt.Chart(df).encode(
         x=alt.X(x, title=x_title, axis=alt.Axis(format=fmt)),
-        y=alt.Y(y, sort="-x", title=None),
+        y=alt.Y(y, sort=order, title=None, axis=alt.Axis(labelOverlap=False)),
         tooltip=tooltip,
     )
     if isinstance(color, str):
@@ -66,7 +70,12 @@ def hbar(df: pd.DataFrame, x: str, y: str, x_title: str, tooltip: list, fmt: str
     else:
         bars = base.mark_bar(cornerRadiusEnd=4).encode(color=color)
     labels = base.mark_text(align="left", dx=4, color=MUTED, fontSize=11).encode(text=alt.Text(x, format=fmt))
-    return (bars + labels).properties(height=height or max(180, 26 * len(df)))
+    layers = [bars, labels]
+    if rule_at is not None:
+        layers.append(alt.Chart(pd.DataFrame({"x": [rule_at]}))
+                      .mark_rule(color=MUTED, strokeDash=[4, 3]).encode(x="x:Q"))
+    # Height is set on the outermost chart; a height inside a nested layer was ignored (B12).
+    return alt.layer(*layers).properties(height=height or max(180, 28 * len(df)))
 
 
 def show_table(df: pd.DataFrame, height: int | None = None) -> None:
@@ -254,10 +263,9 @@ with tabs[2]:
                        "They rank high only because they are popular overall.")
         with right:
             st.markdown("**Ranked by lift**")
-            chart = hbar(by_lift, "lift", "related", "Lift (1 = chance level)",
-                         ["related", "count", "confidence_%", "lift"], fmt=".2f")
-            rule = alt.Chart(pd.DataFrame({"x": [1]})).mark_rule(color=MUTED, strokeDash=[4, 3]).encode(x="x:Q")
-            st.altair_chart(chart + rule, width="stretch")
+            st.altair_chart(hbar(by_lift, "lift", "related", "Lift (1 = chance level)",
+                                 ["related", "count", "confidence_%", "lift"], fmt=".2f", rule_at=1),
+                            width="stretch")
             st.caption("Lift > 1: bought together more often than if the two items were independent. "
                        "See the **Chance test** tab for how much to trust this.")
         with st.expander("Details (support, confidence, lift)"):
