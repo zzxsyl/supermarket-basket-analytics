@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+# generated artefacts (regenerate with main.py)
+data/processed/*.db
+outputs/logs/
