@@ -1,0 +1,7 @@
+# Project-level Streamlit settings.
+[server]
+# Skip the first-run e-mail prompt, which otherwise blocks the server from starting.
+headless = true
+
+[browser]
+gatherUsageStats = false

@@ -8,11 +8,16 @@ from pathlib import Path
 class ActivityLogger:
     """Thin wrapper around the standard logging module, writing to a file."""
 
-    def __init__(self, log_file: Path, name: str = "basket_system") -> None:
+    def __init__(self, log_file: Path) -> None:
+        log_file = Path(log_file).resolve()
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        self._logger = logging.getLogger(name)
+        # One logger per file. logging.getLogger(name) returns a process-wide
+        # singleton, so a fixed name made a second ActivityLogger silently write
+        # to the first one's file (bug B9 in docs/dev_log.md).
+        self._logger = logging.getLogger(f"basket_system.activity.{log_file}")
         self._logger.setLevel(logging.INFO)
-        if not self._logger.handlers:  # avoid duplicate handlers on re-init
+        self._logger.propagate = False
+        if not self._logger.handlers:  # same file again -> reuse, no duplicate lines
             handler = logging.FileHandler(log_file, encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
             self._logger.addHandler(handler)

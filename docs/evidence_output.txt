@@ -1,0 +1,127 @@
+=== Cleaning report ===
+Rows read:                     38765
+Missing values per column:     {'Member_number': 0, 'Date': 0, 'itemDescription': 0}
+Rows dropped (missing):        0
+Rows dropped (invalid date):   0
+Rows dropped (invalid member): 0
+Item names standardised:       383
+Exact duplicate rows found:    759
+Duplicate strategy:            quantity
+Rows after cleaning:           38006
+Baskets (member + date):       14963
+
+Cleaned data written to data/processed/cleaned_basket.csv
+
+Top-10 items: quantity-weighted vs. duplicates dropped
+rank quantity strategy           drop strategy               
+1    whole milk (2502)           whole milk (2363)           
+2    other vegetables (1898)     other vegetables (1827)     
+3    rolls/buns (1716)           rolls/buns (1646)           
+4    soda (1514)                 soda (1453)                 
+5    yogurt (1334)               yogurt (1285)               
+6    root vegetables (1071)      root vegetables (1041)      
+7    tropical fruit (1032)       tropical fruit (1014)       
+8    bottled water (933)         bottled water (908)         
+9    sausage (924)               sausage (903)               
+10   citrus fruit (812)          citrus fruit (795)          
+Top-10 ranking identical: True
+
+=== Database (basket.db) loaded in 0.09s ===
+  members          3898
+  items             167
+  transactions    14963
+  basket_items    38006
+
+Summary: {'basket_lines': 38006, 'total_units': 38765, 'active_members': 3898, 'items_sold': 167, 'baskets': 14963}
+
+Most frequent items:
+             item  baskets  units
+      whole milk     2363   2502
+other vegetables     1827   1898
+      rolls/buns     1646   1716
+            soda     1453   1514
+          yogurt     1285   1334
+
+Least frequent items:
+                  item  baskets  units
+      kitchen utensil        1      1
+preservation products        1      1
+       baby cosmetics        3      3
+                 bags        4      4
+       frozen chicken        5      5
+
+Most active members:
+  member_id  baskets  units
+      3737       11     33
+      2271       11     31
+      1379       11     28
+      4338       11     28
+      2193       11     27
+
+Member 1808's basket lines:
+     basket_id  member_id       date                     item  quantity
+1808_20141129       1808 2014-11-29                     meat         1
+1808_20141129       1808 2014-11-29               whole milk         1
+1808_20141215       1808 2014-12-15             citrus fruit         1
+1808_20141215       1808 2014-12-15                  napkins         1
+1808_20141215       1808 2014-12-15                    sugar         1
+1808_20150204       1808 2015-02-04 long life bakery product         1
+
+=== Index evidence: search baskets by item ===
+  with index       1.16 ms/query   plan: SEARCH bi USING INDEX idx_basket_items_item (item_id=?) | SEARCH t USING INDEX sqlite_autoindex_transactions_1 (basket_id=?)
+  without index    1.58 ms/query   plan: SCAN bi USING COVERING INDEX sqlite_autoindex_basket_items_1 | SEARCH t USING INDEX sqlite_autoindex_transactions_1 (basket_id=?)
+
+=== Analytics overview ===
+  records (basket lines)  38006
+  units (incl. repeats)   38765
+  unique members          3898
+  unique items            167
+  baskets                 14963
+  mean basket size        2.54
+  median basket size      2.0
+  first date              2014-01-01
+  last date               2015-12-30
+
+Basket size distribution:
+ item         1         2        3        4       5      6       7      8      9     10
+baskets  205.00  10012.00  2727.00  1273.00  338.00  179.0  113.00  96.00  19.00  1.00
+share_%    1.37     66.91    18.22     8.51    2.26    1.2    0.76   0.64   0.13  0.01
+
+Baskets per weekday: {'Monday': 2067, 'Tuesday': 2142, 'Wednesday': 2131, 'Thursday': 2188, 'Friday': 2136, 'Saturday': 2161, 'Sunday': 2138}
+Baskets per month: min 539, max 711, mean 623
+
+Most common pairs (raw count):
+           item_a     item_b  baskets
+other vegetables whole milk      222
+      rolls/buns whole milk      209
+            soda whole milk      174
+      whole milk     yogurt      167
+other vegetables rolls/buns      158
+
+=== Co-occurrence graph built in 8.0 ms ===
+  nodes 167, edges 6260, density 0.452, pair updates (sum k^2/2) 37686
+  hub items (weighted degree): [('whole milk', 4533), ('other vegetables', 3362), ('rolls/buns', 3174), ('soda', 2784), ('yogurt', 2551)]
+
+'Customers who bought yogurt also bought...'
+  by count  min_count=5   [('whole milk', 167, 0.82), ('other vegetables', 121, 0.77), ('rolls/buns', 117, 0.83), ('soda', 87, 0.7), ('sausage', 86, 1.11)]
+  by lift   min_count=1   [('bags', 2, 5.82), ('specialty vegetables', 3, 3.18), ('liqueur', 2, 2.59), ('frozen chicken', 1, 2.33), ('rubbing alcohol', 1, 2.33)]
+  by lift   min_count=10  [('soft cheese', 19, 1.47), ('detergent', 16, 1.44), ('chewing gum', 21, 1.36), ('pasta', 14, 1.35), ('pot plants', 13, 1.29)]
+
+'Customers who bought sausage also bought...'
+  by count  min_count=5   [('whole milk', 134, 0.94), ('other vegetables', 90, 0.82), ('soda', 89, 1.01), ('yogurt', 86, 1.11), ('rolls/buns', 80, 0.81)]
+  by lift   min_count=1   [('cream', 3, 4.14), ('honey', 3, 3.82), ('prosecco', 4, 3.49), ('cocoa drinks', 3, 3.11), ('salad dressing', 1, 2.76)]
+  by lift   min_count=10  [('cake bar', 10, 1.8), ('beverages', 23, 1.54), ('pasta', 11, 1.51), ('curd', 44, 1.45), ('detergent', 11, 1.41)]
+
+whole milk: lift > 1 with only 27 of its 155 neighbours
+
+BFS from 'yogurt' (depth 2, count >= 10) for different lift thresholds:
+  min_lift 0.0: 96 items reached (67 at 1 hop)
+  min_lift 1.0: 46 items reached (13 at 1 hop)
+  min_lift 1.2: 13 items reached (7 at 1 hop)
+  min_lift 1.5: 0 items reached (0 at 1 hop)
+
+=== Are the associations stronger than chance? (200 random shuffles) ===
+  pairs with lift > 1.5  real  27.00   shuffled 7.00-31.00 (mean 16.64)   p = 0.010
+  strongest pair lift    real   2.39   shuffled 1.76-4.40 (mean 2.39)   p = 0.353
+
+=== 8 charts saved to /Users/zzx/ai programming/assignment/basket_analytics/outputs/charts ===

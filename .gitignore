@@ -3,6 +3,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
-# generated artefacts (regenerate with main.py)
-data/processed/*.db
+# basket.db is kept in the repository: the brief asks for the database file
 outputs/logs/
+outputs/charts/dashboard/

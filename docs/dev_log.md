@@ -45,6 +45,36 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 - **Fix**: a `min_count` threshold on pair count (default 5; the report uses 10).
 - **Lesson**: a correct formula can still give useless results. The code passed all tests; only inspecting the output on real data showed the problem.
 
+### B7. Permutation test not reproducible despite a fixed random seed (most important bug)
+- **Symptom**: the same `permutation_baseline(seed=0)` gave a null range of 10–26 strong pairs in one run and included 27 and 28 in another run. This changed the conclusion of D10.
+- **How found**: the histogram produced while making the charts did not match the numbers printed earlier. A test run under two different `PYTHONHASHSEED` values confirmed it.
+- **Cause**: baskets are `frozenset`s of strings. Python randomises string hashing per process, so the iteration order of a set changes between runs. The pool of items given to the seeded shuffle therefore started in a different order each time, and the "seeded" result changed.
+- **Fix**: sort each basket before building the pool. Now identical under different hash seeds. Regression test: `test_permutation_baseline_is_reproducible_regardless_of_item_order`. Runs increased from 20 to 200, and an empirical p-value is reported (about 2.7 s).
+- **Lesson**: a fixed seed does not guarantee reproducibility when the input order is not fixed. The first conclusion (from 20 runs) was **withdrawn**, and D10 now records both versions. This is the clearest example in the project of checking a result before trusting it.
+
+### B8. `kamada_kawai_layout` needs scipy
+- **Symptom**: `ModuleNotFoundError: No module named 'scipy'` when trying a different graph layout for the network chart.
+- **Decision**: do not add a large dependency for one chart layout. Use spring layout per component instead (see D13).
+
+### B9. Activity log written to the wrong file (silent bug)
+- **Symptom**: none visible. Checking the logger in isolation showed that a second `ActivityLogger` with a different file wrote its messages into the *first* logger's file, and its own file was never created.
+- **How found**: while writing the UI tests, the logger design (a fixed name + "add a handler only once") looked suspicious, so a two-line experiment was run to check it.
+- **Cause**: `logging.getLogger(name)` returns a process-wide singleton. The handler from the first file was reused for every later instance.
+- **Impact**: in normal use (one app per process) it did not show. In the test suite, every test app logged into one shared file. No test checked the log contents, so 46 tests passed anyway.
+- **Fix**: one logger per resolved file path, `propagate = False`. Regression test: `test_activity_is_logged_to_this_apps_file`.
+- **Lesson**: passing tests only prove what they check. A feature without an assertion about its output (here: logging) is untested, even when the code runs.
+
+### B10. CRUD prompt accepted items that were not in the basket
+- **Symptom**: when changing or deleting an item, the prompt checked against *all* 167 shop items, and suggested e.g. "cat food" for a basket that did not contain it. The repository would then reject it with "not found", so it was a confusing two-step error rather than data corruption.
+- **How found**: running the real menu with piped input.
+- **Fix**: validate against the items of that basket only; an unknown basket id is reported immediately. Tests: `test_crud_item_must_be_in_that_basket`, `test_crud_unknown_basket`.
+
+### B11. Dashboard never started on a fresh machine (found by the user)
+- **Symptom**: `streamlit run dashboard.py` printed "Welcome to Streamlit! … enter your email address" and waited. The server never started, so http://localhost:8501 could not be reached.
+- **Cause**: Streamlit asks for an e-mail address on its very first run. Every automated check missed this: `AppTest` does not start a server, and the developer test server was started with `--server.headless true`, which skips the prompt.
+- **Fix**: a project-level `.streamlit/config.toml` with `headless = true`. The prompt is gone for anyone who runs the project, including a marker. The browser is no longer opened automatically, so the README now gives the URL.
+- **Lesson**: automated tests ran in a different environment from a real first-time user. Testing on a clean set-up (or by another person) finds problems that tests cannot.
+
 ---
 
 ## Part B: Design decisions (alternatives → choice → evidence → limitation)
@@ -68,6 +98,8 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 - No separate index on `transactions(member_id)`: the index created automatically for `UNIQUE(member_id, date)` already starts with member_id.
 - `ON DELETE CASCADE` from transactions to basket_items; `ON DELETE RESTRICT` on items, so purchase history is never removed silently.
 - `PRAGMA foreign_keys = ON` is required because SQLite does not enforce foreign keys by default (checked by `test_foreign_key_enforced`).
+- **Evidence for the index decision** (`docs/sql_examples.md`, query 5): the member search plan is `SEARCH t USING INDEX sqlite_autoindex_transactions_2 (member_id=?)`. The automatic UNIQUE index really is used, so a separate member index would only add write cost.
+- **Cross-check**: the SQL self-join for item pairs (query 10) gives 222 / 209 / 174 / 167 / 158 for the top five pairs, exactly the same as `BasketAnalytics.common_pairs()` in pandas. Two independent implementations agree.
 
 ### D5. CRUD behaviour choices
 - `update_item` **refuses** if the new item is already in the basket, instead of merging two lines silently.
@@ -95,13 +127,17 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 - Thresholds (count ≥ 10): lift ≥ 1.0 → 46 items (13 at 1 hop); lift ≥ 1.2 → 13 (7); lift ≥ 1.5 → 0.
 
 ### D10. Are the associations real? Permutation test (key critical finding)
-- **Method**: shuffle all item occurrences across baskets, keeping every basket's size and every item's total frequency, so any association left is pure chance. Repeat 20 times and compare with the real data (pairs with count ≥ 10).
-- **Result**:
-  | | max lift | pairs with lift > 1.5 |
+- **Method**: shuffle all item occurrences across baskets, keeping every basket's size and every item's total frequency, so any association left is pure chance. Compare the real data with the shuffles (pairs with count ≥ 10) and report an empirical p-value = (1 + #shuffles ≥ real) / (1 + #shuffles).
+- **First version (withdrawn)**: 20 shuffles gave a range of 10–26 strong pairs, against 27 in the real data, and the log concluded "more than any shuffle". That run could not be reproduced (see B7), and with only 20 shuffles a single extra run can change the conclusion. **Corrected, reproducible result with 200 shuffles**:
+  | | pairs with lift > 1.5 | strongest pair lift |
   |---|---|---|
-  | real data | 2.39 | 27 of 962 |
-  | 20 shuffles | 1.94 – 4.02 | 10 – 26 |
-- **Interpretation**: the real data has slightly *more* moderately strong pairs than any shuffle (27 vs at most 26), so there is a weak signal overall. However, the single strongest real pair is no stronger than what chance produces. **No individual recommendation can be trusted as a real relationship on this evidence.**
+  | real data | **27** of 962 | **2.39** |
+  | 200 shuffles: range (mean) | 7 – 31 (16.6) | 1.76 – 4.40 (2.39) |
+  | empirical p-value | **0.010** | **0.353** |
+- **Interpretation**:
+  - *Overall*: there are significantly more moderately strong pairs than chance would give (p = 0.01), so the data does contain *some* real association structure.
+  - *Individually*: the strongest real pair is exactly as strong as the strongest pair in a typical shuffle (p = 0.35). About 16.6 of the 27 "strong" pairs would be expected by chance alone, so **roughly 60% of them may be false positives, and the method cannot tell which**. No single recommendation should be presented as a proven relationship.
+- **Chart**: `outputs/charts/08_permutation_test.png` (null distribution in grey, real value in blue).
 - **Other signs**: baskets per weekday are almost flat (2,067–2,188, no weekend peak) and baskets per month range only 539–711. Real supermarket data usually shows strong weekly patterns. This *may* mean the dataset is sampled, anonymised or partly synthetic. This cannot be proven, but it is a reason to present insights carefully.
 - **Implication for the report**: the system is technically correct, but its business conclusions should be presented as hypotheses for further testing. Possible next steps: a significance test per pair (e.g. Fisher's exact test with multiple-comparison correction) and validation on another period of data.
 - **Test**: `test_permutation_baseline_detects_real_association` plants a real association and checks that it beats the shuffled baseline, so the method can detect a true signal.
@@ -109,3 +145,29 @@ Each entry records **what happened, how it was found, how it was fixed, and what
 ### D11. "Basket" vs "row" counting
 - Item popularity is counted as *number of baskets containing the item*, not rows, so repeated rows do not inflate co-occurrence. `units` (sum of quantity) is reported separately.
 - Checked: the raw data has **no basket with only one row** (minimum 2 rows per member/date). This confirms that the 205 single-item baskets after cleaning all come from repeated rows (see D1).
+
+### D12. The database is the single source of truth for analytics
+- **Problem with the first design**: analytics were computed from the cleaned CSV DataFrame. After a user added or deleted a basket through the menu, the statistics, graph and charts would still show the old data.
+- **Choice**: `BasketApp` builds analytics and the graph *from the database* (`BasketRepository.all_lines()`), lazily, and marks them stale after every CRUD operation.
+- **Evidence**: `test_crud_updates_analytics` adds a basket through the menu, checks that the basket count rises by one, then deletes it and checks that the count returns.
+- **Trade-off**: rebuilding the graph after each change costs about 10 ms here. With millions of rows, incremental updates (adjusting only the edges of the changed basket, O(k²)) would be needed instead.
+
+### D13. Visual design choices
+- **Monthly line chart starts at zero**. A truncated y-axis would make a 539–711 range look like large swings. With a zero baseline the chart shows honestly how flat activity is. (A downward step from about 650 in 2014 to about 580 in 2015 is still visible.)
+- **Recommendation chart uses two panels, not a dual axis**: raw count on the left, lift on the right with a reference line at lift = 1. The lifts are printed inside the count bars, so the reader can see that the top count-ranked items are *below* chance.
+- **Network chart**: the full graph (6,260 edges) cannot be read, so only strong edges are drawn (lift ≥ 1.4, ≥ 10 shared baskets: 48 items, 37 edges). A single spring layout squashed the clusters together and labels overlapped. Each connected component is now laid out in its own grid cell.
+  **Finding**: the strong edges form **many small, separate clusters, not one hub-centred network**. Whole milk, the most connected item by raw weight, has only three strong links (brandy, softener, housekeeping products).
+- One colour for single-series charts, no legends where there is one series, light grid; labels only on selected values.
+
+### D14. Presentation layer
+- CLI menu chosen over Streamlit: no extra dependencies, works in any terminal, and can be fully tested. `UserInterface` accepts injectable `input_fn` / `output_fn`, so 11 end-to-end tests drive the real menu with scripted key presses.
+- Input validation: every prompt asks again on bad input; an empty answer cancels; unknown items get "did you mean" suggestions. Each action runs inside an error boundary that reports and logs the error without crashing.
+- `UserInterface` talks only to `BasketApp`, so a Streamlit front end could reuse every other class unchanged.
+
+### D15. Second presentation layer: Streamlit dashboard
+- **Why added**: the CLI satisfies the brief, but it is hard to explore 38k rows and read charts in a terminal. The dashboard adds interactive filters (sidebar), charts with hover tooltips, and forms for CRUD.
+- **Evidence for the OOP design (D14)**: `dashboard.py` contains *no* data, SQL or algorithm code. It only calls `BasketApp`, the same object the CLI uses. Adding a second front end required **no changes** to loader, cleaner, database, repository, analytics or graph classes. One refactor was made: the Excel export logic was duplicated in both front ends, so it was moved into `BasketApp.export_report()`.
+- **Charts**: Altair (Vega-Lite) for interactive tooltips. The recommendation chart colours count-ranked items by whether lift > 1, which shows directly that most "popular" companions are at or below chance.
+- **Testing**: `tests/test_dashboard.py` uses Streamlit's `AppTest` to run the page without a browser. It checks that all 8 tabs render without exceptions, the metrics are correct, a sidebar filter changes the overview (soda → 1,453 baskets), and SQL writes are rejected.
+- **Limitation**: AppTest checks logic and widgets, not the visual layout. Headless-browser screenshots of the page failed (Streamlit loads over a websocket, and the headless capture fired before the content arrived), so the layout has to be checked by hand in a browser.
+- **Trade-off**: adds two dependencies (streamlit, altair). The CLI remains for environments without a browser.

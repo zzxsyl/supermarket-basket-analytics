@@ -163,7 +163,7 @@ def strong_pair_stats(graph: CoOccurrenceGraph, min_count: int = 10, lift_thresh
     }
 
 
-def permutation_baseline(baskets: list[list[str]], runs: int = 20, min_count: int = 10,
+def permutation_baseline(baskets: Iterable[Iterable[str]], runs: int = 200, min_count: int = 10,
                          lift_threshold: float = 1.5, seed: int = 0) -> list[dict]:
     """Null model: shuffle all item occurrences across baskets, keeping every basket's
     size and every item's total frequency, so any association is pure chance.
@@ -171,6 +171,9 @@ def permutation_baseline(baskets: list[list[str]], runs: int = 20, min_count: in
     should not be trusted. Caveat: a shuffle can put the same item twice in a
     basket (then counted once), which slightly shrinks the null baskets."""
     rng = random.Random(seed)
+    # sorted(): iteration order of a set of strings changes between Python processes
+    # (hash randomisation), which made results irreproducible despite the fixed seed.
+    baskets = [sorted(b) for b in baskets]
     pool = [it for b in baskets for it in b]
     sizes = [len(b) for b in baskets]
     results = []
@@ -180,3 +183,9 @@ def permutation_baseline(baskets: list[list[str]], runs: int = 20, min_count: in
         shuffled = [[next(it) for _ in range(s)] for s in sizes]
         results.append(strong_pair_stats(CoOccurrenceGraph().build(shuffled), min_count, lift_threshold))
     return results
+
+
+def empirical_p_value(real_value: float, null_values: list[float]) -> float:
+    """Share of shuffles at least as extreme as the real data, with the +1
+    correction so that p is never reported as exactly 0."""
+    return (1 + sum(v >= real_value for v in null_values)) / (1 + len(null_values))

@@ -7,7 +7,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from basket_system.algorithm_service import CoOccurrenceGraph, permutation_baseline, strong_pair_stats  # noqa: E402
+from basket_system.algorithm_service import (  # noqa: E402
+    CoOccurrenceGraph, empirical_p_value, permutation_baseline, strong_pair_stats,
+)
 from basket_system.basket_analytics import BasketAnalytics  # noqa: E402
 from basket_system.data_cleaner import DataCleaner  # noqa: E402
 
@@ -116,6 +118,19 @@ def test_permutation_baseline_detects_real_association():
     real = strong_pair_stats(CoOccurrenceGraph().build(baskets), min_count=10)
     null = permutation_baseline(baskets, runs=5, min_count=10)
     assert real["max_lift"] > max(r["max_lift"] for r in null)
+
+
+def test_permutation_baseline_is_reproducible_regardless_of_item_order():
+    """Regression test for B7: the result must not depend on set iteration order."""
+    baskets = [["a", "b", "c"], ["c", "d"], ["a", "d", "e"], ["b", "e"]] * 30
+    reordered = [list(reversed(b)) for b in baskets]
+    assert permutation_baseline(baskets, runs=3, min_count=1) == \
+        permutation_baseline(reordered, runs=3, min_count=1)
+
+
+def test_empirical_p_value():
+    assert empirical_p_value(10, [1, 2, 3]) == pytest.approx(0.25)
+    assert empirical_p_value(2, [1, 2, 3]) == pytest.approx(0.75)
 
 
 def test_heap_topk_equals_full_sort():

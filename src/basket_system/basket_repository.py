@@ -52,6 +52,13 @@ class BasketRepository:
     def get_basket(self, basket_id: str) -> pd.DataFrame:
         return self._read(_LINES_SQL + "WHERE t.basket_id = ? ORDER BY item", (basket_id,))
 
+    def all_lines(self) -> pd.DataFrame:
+        """Every basket line in the same column layout as DataCleaner output, so the
+        analytics layer always works on the current database state (after CRUD)."""
+        df = self._read(_LINES_SQL + "ORDER BY t.date, t.member_id, item")
+        return df.rename(columns={"member_id": "member_number"})[
+            ["basket_id", "member_number", "date", "item", "quantity"]]
+
     def list_items(self) -> list[str]:
         return self._read("SELECT name FROM items ORDER BY name")["name"].tolist()
 
